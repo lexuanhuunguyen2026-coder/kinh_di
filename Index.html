@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Bà Ngoại Ma 3D - Offline</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #000; color: #eee; font-family: Arial, sans-serif;
+  }
+  canvas {
+    display: block; width: 100vw; height: 100vh;
+    image-rendering: pixelated;
+  }
+
+  /* Cảnh báo quay ngang khi cầm dọc */
+  #rotate-msg {
+    display: none; position: fixed; inset: 0; z-index: 999;
+    background: #0a0505; color: #ff4444; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center; padding: 20px;
+  }
+  @media (orientation: portrait) {
+    #rotate-msg { display: flex; }
+  }
+
+  /* Màn hình bắt đầu & kết thúc */
+  .overlay {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(10, 0, 0, 0.92);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 20px;
+  }
+  .overlay h1 {
+    font-size: 36px; color: #d62828; letter-spacing: 3px;
+    text-shadow: 0 0 18px #ff0000; margin-bottom: 10px;
+  }
+  .overlay p { font-size: 14px; color: #ccc; max-width: 480px; margin-bottom: 18px; line-height: 1.5; }
+  .btn-start {
+    padding: 14px 36px; font-size: 18px; font-weight: bold;
+    background: #9e0000; color: #fff; border: 2px solid #ff4444;
+    border-radius: 10px; cursor: pointer; box-shadow: 0 0 20px rgba(255,0,0,0.4);
+  }
+  .btn-start:active { transform: scale(0.95); }
+
+  /* HUD trên cùng */
+  #hud {
+    position: fixed; top: 8px; left: 12px; right: 12px; z-index: 20;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; font-size: 13px; text-shadow: 1px 1px 3px #000;
+  }
+  .hud-box {
+    background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.2);
+    padding: 6px 10px; border-radius: 8px;
+  }
+  #status-msg {
+    position: fixed; top: 50px; left: 50%; transform: translateX(-50%);
+    z-index: 20; font-size: 14px; font-weight: bold; color: #ffd166;
+    text-shadow: 0 0 8px #000; pointer-events: none; text-align: center;
+  }
+  #blood {
+    position: fixed; inset: 0; pointer-events: none; z-index: 15;
+    box-shadow: inset 0 0 90px rgba(200, 0, 0, 0);
+    transition: box-shadow 0.2s;
+  }
+
+  /* Điều khiển cảm ứng cho điện thoại quay ngang */
+  #controls {
+    position: fixed; bottom: 14px; left: 14px; right: 14px; z-index: 30;
+    display: flex; justify-content: space-between; align-items: flex-end;
+    pointer-events: none;
+  }
+  .pad-group { display: grid; gap: 8px; pointer-events: auto; }
+  .dpad { grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); }
+  .actions { grid-template-columns: repeat(2, 60px); grid-template-rows: repeat(2, 52px); }
+  .ctrl-btn {
+    background: rgba(255,255,255,0.14); border: 1.5px solid rgba(255,255,255,0.35);
+    color: #fff; font-size: 16px; font-weight: bold; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(2px);
+  }
+  .ctrl-btn:active, .ctrl-btn.active {
+    background: rgba(220, 40, 40, 0.55); border-color: #ff6b6b;
+  }
+  .ctrl-btn.small { font-size: 12px; }
+  #crosshair {
+    position: fixed; left: 50%; top: 50%; width: 6px; height: 6px;
+    margin-left: -3px; margin-top: -3px; border-radius: 50%;
+    background: rgba(255,255,255,0.65); pointer-events: none; z-index: 18;
+  }
+</style>
+</head>
+<body>
+
+<div id="rotate-msg">
+  <h2 style="font-size:24px; margin-bottom:10px;">🔄 VUI LÒNG QUAY NGANG ĐIỆN THOẠI</h2>
+  <p style="color:#ccc;">Game được thiết kế tối ưu cho màn hình ngang để dễ điều khiển.</p>
+</div>
+
+<canvas id="screen"></canvas>
+<div id="blood"></div>
+<div id="crosshair"></div>
+
+<div id="hud">
+  <div class="hud-box">
+    <div>📅 Ngày: <span id="day-txt">1</span>/3</div>
+    <div>🔑 Chìa khóa: <span id="key-txt">0</span>/3</div>
+  </div>
+  <div class="hud-box" style="text-align:right;">
+    <div>🔦 Pin: <span id="bat-txt">100</span>%</div>
+    <div id="crouch-txt" style="color:#aaa;">🚶 Đang đứng</div>
+  </div>
+</div>
+
+<div id="status-msg"></div>
+
+<div id="controls">
+  <!-- Cụm di chuyển bên trái -->
+  <div class="pad-group dpad">
+    <div></div>
+    <div class="ctrl-btn" data-key="w">▲</div>
+    <div></div>
+    <div class="ctrl-btn" data-key="a">◀</div>
+    <div class="ctrl-btn" data-key="s">▼</div>
+    <div class="ctrl-btn" data-key="d">▶</div>
+  </div>
+
+  <!-- Cụm xoay & hành động bên phải -->
+  <div class="pad-group actions">
+    <div class="ctrl-btn small" id="btn-crouch">NGỒI</div>
+    <div class="ctrl-btn small" id="btn-flash">ĐÈN</div>
+    <div class="ctrl-btn" data-key="left">↺</div>
+    <div class="ctrl-btn" data-key="right">↻</div>
+  </div>
+</div>
+
+<div class="overlay" id="start-screen">
+  <h1>BÀ NGOẠI MA 3D</h1>
+  <p>Bản Offline siêu nhẹ • Không cần mạng.<br>
+  Tìm đủ <b>3 Chìa Khóa Vàng</b> trong ngôi nhà và chạy ra <b>Cửa Thoát (Màu Xanh)</b>.<br>
+  Coi chừng Bà Ngoại nghe thấy bước chân của bạn! Bấm <b>NGỒI</b> để đi êm hơn.</p>
+  <button class="btn-start" onclick="startGame()">CHƠI NGAY</button>
+</div>
+
+<div class="overlay" id="end-screen" style="display:none;">
+  <h1 id="end-title">BẠN ĐÃ BỊ BẮT!</h1>
+  <p id="end-desc">Bà Ngoại đã tóm được bạn...</p>
+  <button class="btn-start" onclick="location.reload()">CHƠI LẠI</button>
+</div>
+
+<script>
+// ========== THIẾT LẬP CANVAS & ENGINE 3D RAYCASTING ==========
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+let W = 320, H = 180; // Độ phân giải nội bộ tối ưu cho mobile 60fps
+canvas.width = W; canvas.height = H;
+
+// Bản đồ ngôi nhà (1 = Tường, 2 = Cửa gỗ khóa, 9 = Cửa thoát xanh, 0 = Đường đi)
+const MAP = [
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+  [1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+  [1,0,1,1,0,0,1,0,1,1,1,0,1,1,0,1],
+  [1,0,1,0,0,0,0,0,0,0,1,0,0,1,0,1],
+  [1,0,1,0,1,1,1,1,0,0,1,1,0,1,0,1],
+  [1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1],
+  [1,1,1,0,1,0,0,1,1,0,1,1,1,0,1,1],
+  [1,0,0,0,1,0,0,0,0,0,0,0,1,0,0,1],
+  [1,0,1,1,1,0,1,1,1,0,1,0,1,0,0,1],
+  [1,0,0,0,0,0,1,0,0,0,1,0,0,0,0,9],
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+];
+const MAP_W = MAP[0].length, MAP_H = MAP.length;
+
+// Trạng thái người chơi
+const player = {
+  x: 1.5, y: 1.5, angle: 0,
+  keys: 0, day: 1, crouch: false,
+  flash: true, battery: 100, bob: 0
+};
+
+// 3 Chìa khóa vàng nằm rải rác
+const items = [
+  { x: 3.5, y: 3.5, taken: false },
+  { x: 14.5, y: 1.5, taken: false },
+  { x: 1.5, y: 9.5, taken: false }
+];
+
+// Bà Ngoại Ma (AI tuần tra & đuổi theo)
+const granny = {
+  x: 10.5, y: 5.5, speed: 1.25,
+  state: 'patrol', targetX: 10.5, targetY: 5.5,
+  lastSeen: 0, stun: 0
+};
+
+// Điều khiển
+const keysPressed = {};
+let running = false;
+let audioCtx = null;
+
+// ========== ÂM THANH OFFLINE (WEB AUDIO API) ==========
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function playTone(freq, dur, type='sine', vol=0.1) {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, audioCtx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + dur);
+}
+function playPickup() {
+  playTone(660, 0.12, 'triangle', 0.18);
+  setTimeout(() => playTone(990, 0.2, 'triangle', 0.18), 90);
+}
+function playJumpScare() {
+  playTone(140, 0.6, 'sawtooth', 0.35);
+  playTone(420, 0.5, 'square', 0.25);
+}
+
+// ========== THÔNG BÁO NHANH ==========
+let msgTimer = 0;
+function showMsg(txt, sec=2.2) {
+  document.getElementById('status-msg').textContent = txt;
+  msgTimer = sec;
+}
+
+// ========== GẮN SỰ KIỆN NÚT BẤM CẢM ỨNG & PHÍM ==========
+document.querySelectorAll('[data-key]').forEach(btn => {
+  const k = btn.dataset.key;
+  const down = e => { e.preventDefault(); keysPressed[k] = true; btn.classList.add('active'); };
+  const up = e => { e.preventDefault(); keysPressed[k] = false; btn.classList.remove('active'); };
+  btn.addEventListener('touchstart', down, {passive:false});
+  btn.addEventListener('touchend', up, {passive:false});
+  btn.addEventListener('mousedown', down);
+  btn.addEventListener('mouseup', up);
+  btn.addEventListener('mouseleave', up);
+});
+
+document.getElementById('btn-crouch').addEventListener('click', () => {
+  player.crouch = !player.crouch;
+  document.getElementById('crouch-txt').textContent = player.crouch ? '🧎 Đang ngồi (êm)' : '🚶 Đang đứng';
+});
+document.getElementById('btn-flash').addEventListener('click', () => {
+  if (player.battery > 0) player.flash = !player.flash;
+  playTone(800, 0.05, 'square', 0.08);
+});
+
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (['w','a','s','d'].includes(k)) keysPressed[k] = true;
+  if (k === 'arrowleft') keysPressed['left'] = true;
+  if (k === 'arrowright') keysPressed['right'] = true;
+  if (k === 'c') { player.crouch = !player.crouch; document.getElementById('crouch-txt').textContent = player.crouch ? '🧎 Đang ngồi (êm)' : '🚶 Đang đứng'; }
+  if (k === 'f' && player.battery > 0) player.flash = !player.flash;
+});
+window.addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (['w','a','s','d'].includes(k)) keysPressed[k] = false;
+  if (k === 'arrowleft') keysPressed['left'] = false;
+  if (k === 'arrowright') keysPressed['right'] = false;
+});
+
+function isWall(x, y) {
+  const mx = Math.floor(x), my = Math.floor(y);
+  if (mx < 0 || my < 0 || mx >= MAP_W || my >= MAP_H) return 1;
+  return MAP[my][mx];
+}
+
+// ========== VÒNG LẶP CẬP NHẬT GAME ==========
+let lastTime = 0;
+function startGame() {
+  initAudio();
+  document.getElementById('start-screen').style.display = 'none';
+  running = true;
+  showMsg('Tìm 3 chìa khóa vàng và ra cửa xanh!');
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+}
+
+function endGame(win, title, desc) {
+  running = false;
+  document.getElementById('end-title').textContent = title;
+  document.getElementById('end-title').style.color = win ? '#4ade80' : '#ff3333';
+  document.getElementById('end-desc').textContent = desc;
+  document.getElementById('end-screen').style.display = 'flex';
+}
+
+function update(dt) {
+  if (msgTimer > 0) {
+    msgTimer -= dt;
+    if (msgTimer <= 0) document.getElementById('status-msg').textContent = '';
+  }
+
+  // Xoay camera
+  const rotSpeed = 2.1;
+  if (keysPressed['left']) player.angle -= rotSpeed * dt;
+  if (keysPressed['right']) player.angle += rotSpeed * dt;
+
+  // Di chuyển
+  const moveSpeed = player.crouch ? 1.4 : 2.6;
+  let dx = 0, dy = 0;
+  if (keysPressed['w']) { dx += Math.cos(player.angle); dy += Math.sin(player.angle); }
+  if (keysPressed['s']) { dx -= Math.cos(player.angle); dy -= Math.sin(player.angle); }
+  if (keysPressed['a']) { dx += Math.sin(player.angle); dy -= Math.cos(player.angle); }
+  if (keysPressed['d']) { dx -= Math.sin(player.angle); dy += Math.cos(player.angle); }
+
+  const moving = (dx !== 0 || dy !== 0);
+  if (moving) {
+    const len = Math.hypot(dx, dy);
+    dx = (dx / len) * moveSpeed * dt;
+    dy = (dy / len) * moveSpeed * dt;
+    const pad = 0.22;
+    if (isWall(player.x + dx + Math.sign(dx)*pad, player.y) === 0 || isWall(player.x + dx + Math.sign(dx)*pad, player.y) === 9) player.x += dx;
+    if (isWall(player.x, player.y + dy + Math.sign(dy)*pad) === 0 || isWall(player.x, player.y + dy + Math.sign(dy)*pad) === 9) player.y += dy;
+    player.bob += dt * (player.crouch ? 6 : 11);
+  }
+
+  // Đèn pin hao dần
+  if (player.flash && player.battery > 0) {
+    player.battery = Math.max(0, player.battery - dt * 1.4);
+    if (player.battery === 0) player.flash = false;
+  }
+  document.getElementById('bat-txt').textContent = Math.ceil(player.battery);
+
+  // Kiểm tra nhặt chìa khóa
+  items.forEach(it => {
+    if (!it.taken && Math.hypot(player.x - it.x, player.y - it.y) < 0.7) {
+      it.taken = true;
+      player.keys++;
+      playPickup();
+      document.getElementById('key-txt').textContent = player.keys;
+      showMsg(player.keys === 3 ? 'Đủ 3 chìa rồi! Mau chạy ra Cửa Xanh!' : `Đã nhặt chìa khóa (${player.keys}/3)`);
+    }
+  });
+
+  // Kiểm tra thoát cửa xanh
+  if (isWall(player.x, player.y) === 9) {
+    if (player.keys >= 3) {
+      endGame(true, 'THOÁT THÀNH CÔNG!', 'Bạn đã thoát khỏi ngôi nhà của Bà Ngoại Ma!');
+      return;
+    } else {
+      showMsg(`Cửa khóa! Cần thêm ${3 - player.keys} chìa khóa nữa.`);
+      player.x -= 0.15;
+    }
+  }
+
+  // ========== AI BÀ NGOẠI MA ==========
+  const distToPlayer = Math.hypot(player.x - granny.x, player.y - granny.y);
+  const heard = moving && !player.crouch && distToPlayer < 6.0;
+  const seen = distToPlayer < (player.flash ? 5.5 : 3.2);
+
+  if (heard || seen) {
+    granny.state = 'chase';
+    granny.targetX = player.x;
+    granny.targetY = player.y;
+  } else if (granny.state === 'chase' && Math.hypot(granny.targetX - granny.x, granny.targetY - granny.y) < 0.6) {
+    granny.state = 'patrol';
+  }
+
+  if (granny.state === 'patrol' && Math.hypot(granny.targetX - granny.x, granny.targetY - granny.y) < 0.6) {
+    // Chọn điểm tuần tra ngẫu nhiên không trúng tường
+    for (let i = 0; i < 10; i++) {
+      const rx = 1.5 + Math.floor(Math.random() * (MAP_W - 2));
+      const ry = 1.5 + Math.floor(Math.random() * (MAP_H - 2));
+      if (isWall(rx, ry) === 0) { granny.targetX = rx; granny.targetY = ry; break; }
+    }
+  }
+
+  const gSpeed = granny.state === 'chase' ? 1.85 : 1.05;
+  const gdx = granny.targetX - granny.x;
+  const gdy = granny.targetY - granny.y;
+  const glen = Math.hypot(gdx, gdy) || 1;
+  const nx = granny.x + (gdx / glen) * gSpeed * dt;
+  const ny = granny.y + (gdy / glen) * gSpeed * dt;
+  if (isWall(nx, granny.y) === 0) granny.x = nx;
+  if (isWall(granny.x, ny) === 0) granny.y = ny;
+
+  // Hiệu ứng máu đỏ khi Bà Ngoại lại gần
+  const danger = Math.max(0, 1 - distToPlayer / 4.5);
+  document.getElementById('blood').style.boxShadow = `inset 0 0 ${Math.floor(danger*120)}px rgba(200,0,0,${danger*0.85})`;
+
+  // Bị bắt
+  if (distToPlayer < 0.55) {
+    playJumpScare();
+    if (player.day >= 3) {
+      endGame(false, 'BẠN ĐÃ BỊ BẮT!', 'Hết 3 ngày... Bạn mãi mãi ở lại ngôi nhà này.');
+    } else {
+      player.day++;
+      document.getElementById('day-txt').textContent = player.day;
+      player.x = 1.5; player.y = 1.5; player.angle = 0;
+      granny.x = 10.5; granny.y = 5.5; granny.state = 'patrol';
+      showMsg(`Bà Ngoại tóm được! Bắt đầu Ngày ${player.day}/3`, 3);
+    }
+  }
+}
+
+// ========== VẼ 3D RAYCASTING ==========
+const zBuffer = new Float32Array(W);
+
+function render() {
+  const bobOffset = Math.sin(player.bob) * 4 + (player.crouch ? 22 : 0);
+
+  // Trần nhà tối & sàn gỗ
+  ctx.fillStyle = '#080707';
+  ctx.fillRect(0, 0, W, H/2 - bobOffset);
+  ctx.fillStyle = '#1b1410';
+  ctx.fillRect(0, H/2 - bobOffset, W, H/2 + bobOffset);
+
+  const fov = Math.PI / 3;
+  const lightRange = player.flash ? 9.5 : 3.8;
+
+  for (let x = 0; x < W; x++) {
+    const rayAngle = (player.angle - fov / 2) + (x / W) * fov;
+    const eyeX = Math.cos(rayAngle);
+    const eyeY = Math.sin(rayAngle);
+
+    let dist = 0, hit = 0, side = 0;
+    while (!hit && dist < 14) {
+      dist += 0.04;
+      const tx = player.x + eyeX * dist;
+      const ty = player.y + eyeY * dist;
+      const cell = isWall(tx, ty);
+      if (cell !== 0) {
+        hit = cell;
+        const fx = tx - Math.floor(tx);
+        const fy = ty - Math.floor(ty);
+        side = Math.min(fx, 1 - fx) < Math.min(fy, 1 - fy) ? 1 : 0;
+      }
+    }
+    const corrDist = dist * Math.cos(rayAngle - player.angle);
+    zBuffer[x] = corrDist;
+
+    const lineH = Math.min(H * 2, H / Math.max(0.1, corrDist));
+    const drawStart = (H - lineH) / 2 - bobOffset;
+
+    const shade = Math.max(0.05, 1 - corrDist / lightRange) * (side ? 0.78 : 1);
+    let r, g, b;
+    if (hit === 9) { // Cửa thoát xanh
+      r = Math.floor(30 * shade); g = Math.floor(210 * shade); b = Math.floor(90 * shade);
+    } else { // Tường gỗ cổ cũ kỹ
+      r = Math.floor(130 * shade); g = Math.floor(98 * shade); b = Math.floor(72 * shade);
+    }
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(x, drawStart, 1, lineH);
+  }
+
+  // Vẽ vật thể (Chìa khóa & Bà Ngoại Ma) theo khoảng cách từ xa đến gần
+  const sprites = [];
+  items.forEach(it => {
+    if (!it.taken) sprites.push({ x: it.x, y: it.y, type: 'key' });
+  });
+  sprites.push({ x: granny.x, y: granny.y, type: 'granny' });
+
+  sprites.forEach(s => s.dist = Math.hypot(s.x - player.x, s.y - player.y));
+  sprites.sort((a, b) => b.dist - a.dist);
+
+  sprites.forEach(s => {
+    const dx = s.x - player.x;
+    const dy = s.y - player.y;
+    let angle = Math.atan2(dy, dx) - player.angle;
+    while (angle < -Math.PI) angle += Math.PI * 2;
+    while (angle > Math.PI) angle -= Math.PI * 2;
+
+    if (Math.abs(angle) < fov / 1.6 && s.dist > 0.2) {
+      const screenX = (0.5 + angle / fov) * W;
+      const size = Math.min(H * 1.5, (s.type === 'granny' ? H * 0.95 : H * 0.35) / s.dist);
+      const top = (H - size) / 2 - bobOffset + (s.type === 'key' ? size * 0.9 : 0);
+      const ix = Math.floor(screenX);
+      if (ix >= 0 && ix < W && s.dist < zBuffer[ix]) {
+        if (s.type === 'key') {
+          ctx.fillStyle = '#ffd700';
+          ctx.fillRect(screenX - size/6, top, size/3, size*0.8);
+          ctx.fillStyle = '#fff59d';
+          ctx.fillRect(screenX - size/4, top - size*0.2, size/2, size*0.35);
+        } else {
+          // Hình bóng Bà Ngoại Ma với 2 mắt đỏ rực
+          ctx.fillStyle = '#1f1614'; // Áo choàng tối
+          ctx.fillRect(screenX - size*0.28, top + size*0.25, size*0.56, size*0.75);
+          ctx.fillStyle = '#c4a992'; // Khuôn mặt nhợt nhạt
+          ctx.fillRect(screenX - size*0.18, top, size*0.36, size*0.28);
+          ctx.fillStyle = '#ff1a1a'; // Đôi mắt đỏ
+          ctx.fillRect(screenX - size*0.1, top + size*0.09, size*0.07, size*0.06);
+          ctx.fillRect(screenX + size*0.03, top + size*0.09, size*0.07, size*0.06);
+        }
+      }
+    }
+  });
+}
+
+function loop(now) {
+  if (!running) return;
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
